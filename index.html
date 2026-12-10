@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Zeitkonto</title>
+<meta name="claude:search" content="Eine Gleitzeit-App für die Arbeit: Kommen, Pause und Gehen per Knopfdruck erfassen, Pausen automatisch abziehen und das Plus- oder Minus-Saldo sehen. Mit Wochen- und Monatsübersicht, Homeoffice, Urlaub, Krankheit und bayerischen Feiertagen.">
+<meta name="theme-color" content="#14286b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Zeitkonto">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* VOICE work tool, calm and exact, German
+   IDEA the paper time card at the badge clock: stamped times in rows, a running balance at the foot
+   PICTURE the deep-blue band with today's status and the balance in large figures
+   COLOUR white ground, punch-clock blue #14286b band, stamp blue #2448d8, plus green, minus red
+   TYPE IBM Plex Sans 700 for figures + IBM Plex Sans
+   LAYOUT one column: band with balance and status, big action buttons under the thumb, then the day's details */
+:root{color-scheme:light;--bg:#ffffff;--band:#14286b;--ink:#141a2b;--mute:#5d6478;--line:#dfe3ec;--soft:#f3f5fa;--stamp:#2448d8;--plus:#13804a;--minus:#c8322b}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-weight:700;line-height:1.1;letter-spacing:-.01em;margin:0}
+h2{font-size:22px;margin:22px 0 10px}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--stamp);outline-offset:2px}
+input,select{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1.5px solid var(--line);background:#fff;color:var(--ink)}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.plus{color:var(--plus)}.minus{color:var(--minus)}
+.pri{background:var(--stamp);color:#fff;border:0;min-height:52px;padding:0 22px;border-radius:14px;font-weight:700;font-size:17px}
+.ghost{background:#fff;border:1.5px solid var(--line);min-height:44px;padding:0 14px;border-radius:12px;font-weight:600}
+.muted{color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.band{background:var(--band);color:#fff;padding:calc(env(safe-area-inset-top) + 14px) 0 18px}
+.bt{display:flex;align-items:center;gap:10px}
+.bt h1{font-size:20px;opacity:.9}
+.bt .who{margin-left:auto;font-size:14px;opacity:.75}
+.bal{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:end;margin-top:14px}
+.bal span{font-size:14px;opacity:.8}
+.bal b{display:block;font-size:clamp(48px,14vw,72px);line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
+.bal b.plus{color:#7fe3ab}.bal b.minus{color:#ff9d96}
+.stat{text-align:right}
+.stat b{font-size:22px}
+.tabs{display:flex;gap:4px;margin-top:16px;background:#ffffff1f;border-radius:12px;padding:4px}
+.tabs button{flex:1;border:0;background:transparent;color:#fff;min-height:40px;border-radius:9px;font-weight:600;font-size:15px}
+.tabs button[aria-current=true]{background:#fff;color:var(--band)}
+</style>
+<header class="band">
+  <div class="wrap">
+    <div class="bt"><h1>Zeitkonto</h1><span class="who" id="who"></span></div>
+    <div class="bal">
+      <div><span>Gleitzeit-Saldo</span><b id="bal" class="num">0:00</b></div>
+      <div class="stat"><span id="stl">Heute</span><b id="stv" class="num">–</b></div>
+    </div>
+    <nav class="tabs" aria-label="Ansichten"><button data-v="heute">Heute</button><button data-v="woche">Woche</button><button data-v="monat">Monat</button><button data-v="einst">Optionen</button></nav>
+  </div>
+</header>
+
+<main class="wrap" style="padding-bottom:calc(env(safe-area-inset-bottom) + 32px)">
+<style>
+.view[hidden]{display:none}
+.status{margin:18px 0 12px;font-size:18px;font-weight:600}
+.status small{display:block;font-weight:400;color:var(--mute);font-size:15px}
+.acts{display:grid;gap:10px}
+.acts .pri{min-height:64px;font-size:20px}
+.acts .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.acts .alt{background:#fff;color:var(--stamp);border:2px solid var(--stamp)}
+.types{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+.types button{background:var(--soft);border:1px solid var(--line);border-radius:12px;min-height:56px;font-size:14px;font-weight:600;padding:4px}
+.card{border:1.5px solid var(--line);border-radius:16px;margin-top:16px;overflow:hidden}
+.card .r{display:flex;justify-content:space-between;gap:12px;padding:12px 16px;border-top:1px solid var(--line)}
+.card .r:first-child{border-top:0}
+.card .r span{color:var(--mute)}
+.card .r b{font-weight:600}
+.warn{background:#fff4e5;border:1px solid #f2c98b;border-radius:12px;padding:10px 14px;margin-top:14px;font-size:15px}
+.warn button{border:0;background:none;color:var(--stamp);font-weight:700;text-decoration:underline;padding:0;min-height:0}
+</style>
+<section id="v-heute" class="view">
+  <div class="status" id="status"></div>
+  <div class="acts" id="acts"></div>
+  <div class="card" id="today"></div>
+  <div id="missing"></div>
+</section>
+
+<style>
+.wnav{display:flex;align-items:center;gap:8px;margin:18px 0 6px}
+.wnav h2{margin:0;flex:1;font-size:20px}
+.wnav button{min-width:44px}
+.wk{display:grid;gap:8px}
+.wd{display:grid;grid-template-columns:3.2em minmax(0,1fr) 4.2em 4.4em;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.wd .dn{font-weight:600}
+.wd .dn small{display:block;color:var(--mute);font-weight:400;font-size:13px}
+.bar{position:relative;height:22px;background:var(--soft);border-radius:6px;overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--stamp);border-radius:6px}
+.bar i.ho{background:#c9d3f6}
+.bar u{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink);text-decoration:none}
+.bar em{position:absolute;inset:0;display:flex;align-items:center;padding-left:8px;font-style:normal;font-size:13px;color:var(--ink);font-weight:500}
+.wd .ist,.wd .df{text-align:right}
+.wsum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
+.wsum div{background:var(--soft);border-radius:12px;padding:10px 12px}
+.wsum span{display:block;font-size:13px;color:var(--mute)}
+.wsum b{font-size:22px}
+.ml{list-style:none;margin:0;padding:0}
+.ml li button{width:100%;display:grid;grid-template-columns:4.6em minmax(0,1fr) auto;gap:10px;align-items:center;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 2px;min-height:52px}
+.ml .d{font-weight:600}
+.ml .d small{display:block;color:var(--mute);font-weight:400;font-size:13px}
+.ml .t small{display:block;color:var(--mute);font-size:13px}
+.ml .df{text-align:right;font-weight:600}
+.ml li.we button{color:var(--mute)}
+.ml li.today button{background:var(--soft)}
+</style>
+<section id="v-woche" class="view" hidden>
+  <div class="wnav"><button class="ghost" id="wp" aria-label="Vorherige Woche">‹</button><h2 id="wt"></h2><button class="ghost" id="wn" aria-label="Nächste Woche">›</button></div>
+  <div class="wk" id="wk"></div>
+  <div class="wsum" id="wsum"></div>
+</section>
+<section id="v-monat" class="view" hidden>
+  <div class="wnav"><button class="ghost" id="mp" aria-label="Vorheriger Monat">‹</button><h2 id="mt"></h2><button class="ghost" id="mn" aria-label="Nächster Monat">›</button></div>
+  <p class="muted" style="margin:0 0 6px;font-size:15px" id="msum"></p>
+  <ul class="ml" id="ml"></ul>
+</section>
+
+<style>
+.form{display:grid;gap:14px;margin-top:18px}
+.form label{display:grid;gap:4px;font-weight:600}
+.form label small{font-weight:400;color:var(--mute)}
+.form .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.form .chk{display:flex;gap:10px;align-items:flex-start;font-weight:400}
+.form .chk input{width:22px;height:22px;margin-top:2px;accent-color:var(--stamp)}
+.sgn{display:flex;border:1.5px solid var(--line);border-radius:10px;overflow:hidden}
+.sgn button{flex:1;border:0;background:#fff;min-height:44px;font-weight:700;font-size:18px}
+.sgn button[aria-pressed=true]{background:var(--band);color:#fff}
+</style>
+<section id="v-einst" class="view" hidden>
+  <form class="form" id="sform">
+    <h2 style="margin:0">Einstellungen</h2>
+    <label>Aktueller Saldo (Startwert)<small>Dein Plus/Minus zum Startdatum. Danach rechnet die App selbst weiter.</small>
+      <div class="two"><div class="sgn" id="ssg"><button type="button" data-s="1" aria-pressed="true">Plus +</button><button type="button" data-s="-1" aria-pressed="false">Minus −</button></div>
+      <div class="two"><input id="sh" type="number" inputmode="numeric" min="0" max="999" placeholder="Std" aria-label="Stunden"><input id="sm" type="number" inputmode="numeric" min="0" max="59" placeholder="Min" aria-label="Minuten"></div></div></label>
+    <label>Startdatum<small>Ab diesem Tag zählt die App. Tage davor stecken im Startwert.</small><input id="ssince" type="date"></label>
+    <div class="two">
+      <label>Sollzeit pro Tag<input id="ssoll" type="time" value="07:30"></label>
+      <label>Mindestpause (Min)<input id="sbreak" type="number" inputmode="numeric" min="0" max="120" value="45"></label>
+    </div>
+    <label class="chk"><input type="checkbox" id="ssix"><span>Bei kurzen Tagen (bis 6 Std.) keine Mindestpause abziehen<br><small class="muted">Nur aktivieren, wenn es bei euch so geregelt ist.</small></span></label>
+    <button class="pri" type="submit">Speichern</button>
+  </form>
+  <p class="muted" style="margin-top:28px;font-size:15px">Angemeldet als <span id="mail"></span>. <button class="ghost" id="logout" style="margin-left:6px">Abmelden</button></p>
+</section>
+</main>
+
+<style>
+.ov{position:fixed;inset:0;background:#0b1233b3;display:grid;place-items:end center;padding:12px 12px calc(env(safe-area-inset-bottom) + 12px);z-index:10}
+@media(min-width:600px){.ov{place-items:center}}
+.ov[hidden]{display:none}
+.sheet{background:#fff;border-radius:20px;padding:20px;width:min(480px,100%);max-height:92vh;overflow:auto}
+.sheet h2{margin:0 0 4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.chips button{border:1.5px solid var(--line);background:#fff;border-radius:20px;min-height:40px;padding:0 12px;font-weight:600;font-size:15px}
+.chips button[aria-pressed=true]{background:var(--band);color:#fff;border-color:var(--band)}
+.brow{display:flex;justify-content:flex-end;gap:10px;margin-top:16px;flex-wrap:wrap}
+.brow .del{margin-right:auto;color:var(--minus)}
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 16px);transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:10px 16px;max-width:calc(100% - 32px);z-index:30;font-weight:600}
+.toast[hidden]{display:none}
+.login{position:fixed;inset:0;background:var(--band);color:#fff;z-index:20;display:grid;place-items:center;padding:24px}
+.login[hidden]{display:none}
+.login .box{width:min(380px,100%);text-align:center}
+.login img{width:110px;height:110px;border-radius:24px}
+.login h1{font-size:40px;margin:14px 0 6px}
+.login p{opacity:.85}
+.login .pri{width:100%;margin-top:18px;background:#fff;color:var(--band)}
+.login .err{color:#ffc9c4;min-height:1.5em}
+</style>
+<div class="ov" id="edit" hidden>
+  <form class="sheet" id="eform">
+    <h2 id="etitle">Tag bearbeiten</h2>
+    <div class="muted" id="esub"></div>
+    <div class="chips" id="etype"></div>
+    <div id="eoffice" class="form" style="margin-top:6px">
+      <div class="two"><label>Kommen<input id="ein" type="time"></label><label>Gehen<input id="eout" type="time"></label></div>
+      <div class="two"><label>Pause von<input id="ebs" type="time"></label><label>Pause bis<input id="ebe" type="time"></label></div>
+      <small class="muted">Ohne ausgestempelte Pause werden automatisch die Mindestpause abgezogen.</small>
+    </div>
+    <div id="ehome" class="form" style="margin-top:6px">
+      <label>Abweichung zu 7:30, dem Chef gemeldet<small>z. B. +30 für eine halbe Stunde länger, −45 für kürzer. Leer lassen, wenn nicht.</small><input id="eadj" type="number" inputmode="numeric" placeholder="Minuten, z. B. 30 oder -45"></label>
+    </div>
+    <p class="muted" id="enote" style="margin:8px 0 0"></p>
+    <div class="brow"><button type="button" class="ghost del" id="edel">Eintrag löschen</button><button type="button" class="ghost" id="ecancel">Abbrechen</button><button type="submit" class="pri">Speichern</button></div>
+  </form>
+</div>
+<div class="login" id="login" hidden>
+  <div class="box">
+    <img src="icon-192.png" alt="">
+    <h1>Zeitkonto</h1>
+    <p>Kommen, Pause, Gehen und dein Gleitzeit-Saldo auf einen Blick.</p>
+    <button class="pri" id="gbtn">Mit Google anmelden</button>
+    <p class="err" id="lerr" role="alert"></p>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getDatabase, ref, set, remove, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const fb=initializeApp({
+  apiKey:"AIzaSyCnytSPVIWwE3O7atjBO6bNZPfw4nVlCLI",
+  authDomain:"night-tab.firebaseapp.com",
+  projectId:"night-tab",
+  storageBucket:"night-tab.firebasestorage.app",
+  messagingSenderId:"23423999090",
+  appId:"1:23423999090:web:6e1fcab522c8bc9a3ff6eb",
+  databaseURL:"https://night-tab-default-rtdb.europe-west1.firebasedatabase.app"
+});
+const auth=getAuth(fb),rdb=getDatabase(fb),R=p=>ref(rdb,p);
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let tt=0;function toast(m){$('#toast').textContent=m;$('#toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('#toast').hidden=true,3500)}
+
+/* ---------- time helpers (minutes since midnight, local dates) ---------- */
+const pad=n=>String(n).padStart(2,'0');
+const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parseKey=k=>{const [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)};
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const nowMin=()=>{const d=new Date();return d.getHours()*60+d.getMinutes()};
+const toMin=s=>{if(!s)return null;const [h,m]=s.split(':').map(Number);return h*60+m};
+const toHHMM=m=>pad(Math.floor(m/60))+':'+pad(m%60);
+const hm=m=>{m=Math.round(m);return Math.floor(m/60)+':'+pad(m%60)};
+const sgn=m=>{m=Math.round(m);return (m>0?'+':m<0?'−':'±')+hm(Math.abs(m))};
+const cls=m=>m>0?'plus':m<0?'minus':'';
+const WD=['So','Mo','Di','Mi','Do','Fr','Sa'];
+const dname=d=>WD[d.getDay()]+', '+d.getDate()+'.'+(d.getMonth()+1)+'.';
+
+/* ---------- Bavarian public holidays ---------- */
+function easter(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1;return new Date(y,mo-1,da)}
+const HCACHE={};
+function holidays(y){
+  if(HCACHE[y])return HCACHE[y];const e=easter(y),h={};
+  const add=(d,n)=>{h[key(d)]=n};
+  add(new Date(y,0,1),'Neujahr');add(new Date(y,0,6),'Heilige Drei Könige');add(addDays(e,-2),'Karfreitag');add(addDays(e,1),'Ostermontag');
+  add(new Date(y,4,1),'Tag der Arbeit');add(addDays(e,39),'Christi Himmelfahrt');add(addDays(e,50),'Pfingstmontag');add(addDays(e,60),'Fronleichnam');
+  add(new Date(y,7,15),'Mariä Himmelfahrt');add(new Date(y,9,3),'Tag der Deutschen Einheit');add(new Date(y,10,1),'Allerheiligen');
+  add(new Date(y,11,25),'1. Weihnachtstag');add(new Date(y,11,26),'2. Weihnachtstag');
+  return HCACHE[y]=h;
+}
+const holidayOf=k=>holidays(+k.slice(0,4))[k]||null;
+const isWorkday=k=>{const d=parseKey(k).getDay();return d>=1&&d<=5&&!holidayOf(k)};
+
+/* ---------- state ---------- */
+let uid=null,S=null,days={},view='heute',wOff=0,mOff=0,subs=[];
+const DEF={start:0,since:key(new Date()),soll:450,minBreak:45,six:false};
+const T={office:'Büro',home:'Homeoffice',vac:'Urlaub',sick:'Krank',flex:'Zeitausgleich'};
+
+/* ---------- calculations ---------- */
+const soll=k=>isWorkday(k)?(S?.soll??450):0;
+function office(day,k,live){
+  const inn=toMin(day.in);if(inn===null)return null;
+  const out=toMin(day.out)??(live?nowMin():null);if(out===null)return null;
+  let br=0,open=false;
+  for(const b of (day.breaks||[])){const s=toMin(b.s),e=toMin(b.e)??(live?nowMin():null);if(s!==null&&e!==null&&e>s)br+=e-s;if(b.s&&!b.e)open=true}
+  const gross=Math.max(0,out-inn),mb=S?.minBreak??45;
+  const ded=(S?.six&&gross<=360)?br:Math.max(br,mb);
+  return{inn,out,gross,br,ded,net:Math.max(0,gross-ded),open};
+}
+/* difference to target for one day; null = not finished / not countable yet */
+function diffOf(k,live){
+  const day=days[k];if(!day)return null;
+  if(day.t==='office'){const o=office(day,k,live&&k===key(new Date()));if(!o||(!day.out&&!live))return null;return o.net-soll(k)}
+  if(day.t==='home')return +day.adj||0;
+  if(day.t==='flex')return -soll(k);
+  return 0;
+}
+function balance(){
+  if(!S)return 0;let b=S.start||0;
+  for(const k in days){if(k<S.since)continue;const d=diffOf(k,false);if(d!==null)b+=d}
+  return b;
+}
+function missingDays(){
+  if(!S)return[];const out=[],today=key(new Date());
+  for(let d=parseKey(S.since);key(d)<today;d=addDays(d,1)){const k=key(d);if(isWorkday(k)&&(!days[k]||(days[k].t==='office'&&!days[k].out)))out.push(k)}
+  return out;
+}
+
+/* ---------- saving ---------- */
+const saveDay=(k,d)=>set(R(`users/${uid}/zeit/days/${k}`),d).catch(()=>toast('Speichern fehlgeschlagen. Verbindung prüfen.'));
+const delDay=k=>remove(R(`users/${uid}/zeit/days/${k}`)).catch(()=>toast('Löschen fehlgeschlagen.'));
+function stamp(action){
+  const k=key(new Date()),t=toHHMM(nowMin()),d=days[k]?JSON.parse(JSON.stringify(days[k])):{t:'office',breaks:[]};
+  d.breaks=d.breaks||[];
+  if(action==='in'){d.t='office';d.in=t;delete d.out}
+  if(action==='bs')d.breaks.push({s:t});
+  if(action==='be'){const b=d.breaks[d.breaks.length-1];if(b&&!b.e)b.e=t}
+  if(action==='out'){const b=d.breaks[d.breaks.length-1];if(b&&!b.e)b.e=t;d.out=t}
+  days[k]=d;saveDay(k,d);render();
+  toast({in:'Gekommen um ',bs:'Pause ab ',be:'Zurück um ',out:'Gegangen um '}[action]+t);
+}
+function setType(t){const k=key(new Date());const d={t};days[k]=d;saveDay(k,d);render();toast('Heute: '+T[t])}
+
+/* ---------- render ---------- */
+function render(){
+  document.querySelectorAll('.tabs [data-v]').forEach(b=>b.setAttribute('aria-current',b.dataset.v===view));
+  document.querySelectorAll('.view').forEach(s=>s.hidden=s.id!=='v-'+view);
+  if(!S)return;
+  const k=key(new Date()),day=days[k],live=day&&day.t==='office'&&day.in&&!day.out;
+  const bal=balance();
+  $('#bal').textContent=sgn(bal);$('#bal').className='num '+cls(bal);
+  const o=day&&day.t==='office'?office(day,k,true):null;
+  $('#stl').textContent=live?'Heute bisher':'Heute';
+  $('#stv').textContent=o?hm(o.net):day?T[day.t]:'–';
+  renderToday(k,day,o);renderWeek();renderMonth();
+}
+function renderToday(k,day,o){
+  const hol=holidayOf(k),wd=parseKey(k).getDay();
+  let st='',acts='';
+  if(!day){
+    st=hol?`Heute ist Feiertag: ${hol}<small>Zählt nicht, dein Saldo bleibt gleich.</small>`:(wd===0||wd===6)?'Heute ist Wochenende<small>Falls du arbeitest, einfach Kommen drücken.</small>':'Noch nicht eingestempelt';
+    acts=`<button class="pri" data-a="in">Kommen</button><div class="types">${['home','vac','sick','flex'].map(t=>`<button data-t="${t}">${T[t]}</button>`).join('')}</div>`;
+  }else if(day.t==='office'&&o){
+    const last=(day.breaks||[]).slice(-1)[0],onBreak=last&&last.s&&!last.e;
+    if(!day.out&&onBreak){st=`In der Pause seit ${last.s}<small>${hm(nowMin()-toMin(last.s))} Std. bisher</small>`;acts=`<button class="pri" data-a="be">Zurück aus der Pause</button>`}
+    else if(!day.out){const done=day.in&&toMin(day.in)+soll(k)+Math.max(o.br,S.minBreak);st=`Im Büro seit ${day.in}<small>${soll(k)?`Ausgeglichen um ${toHHMM(Math.min(done,1439))}`:'Kein Arbeitstag, alles zählt als Plus'}</small>`;
+      acts=`<div class="pair"><button class="pri alt" data-a="bs">Pause</button><button class="pri" data-a="out">Gehen</button></div>`}
+    else{const df=o.net-soll(k);st=`Feierabend um ${day.out}<small class="${cls(df)}">Heute ${sgn(df)}</small>`;acts=`<button class="ghost" data-e="${k}">Tag bearbeiten</button>`}
+  }else{
+    st=`Heute: ${T[day.t]}<small>${day.t==='home'?(day.adj?`Abweichung ${sgn(+day.adj)} gemeldet`:'Zählt als 7:30, Saldo bleibt gleich'):day.t==='flex'?`Zieht ${hm(soll(k))} vom Saldo ab`:'Zählt nicht, dein Saldo bleibt gleich'}</small>`;
+    acts=`<button class="ghost" data-e="${k}">Ändern</button>`;
+  }
+  $('#status').innerHTML=st;$('#acts').innerHTML=acts;
+  if(o){
+    const mb=S.minBreak;
+    $('#today').innerHTML=`<div class="r"><span>Kommen</span><b class="num">${esc(day.in)}</b></div>
+      <div class="r"><span>Pause</span><b class="num">${o.br?hm(o.br)+' Std.':'keine ausgestempelt'}</b></div>
+      <div class="r"><span>Abgezogen</span><b class="num">${hm(o.ded)} Std.${o.br<mb&&o.ded===mb?' (Mindestpause)':''}</b></div>
+      <div class="r"><span>Arbeitszeit ${day.out?'':'bisher'}</span><b class="num">${hm(o.net)} / ${hm(soll(k))}</b></div>
+      ${!day.out&&o.net<soll(k)?`<div class="r"><span>Noch zu arbeiten</span><b class="num">${hm(soll(k)-o.net)} Std.</b></div>`:`<div class="r"><span>Differenz ${day.out?'':'bisher'}</span><b class="num ${cls(o.net-soll(k))}">${sgn(o.net-soll(k))}</b></div>`}`;
+    $('#today').hidden=false;
+  }else $('#today').hidden=true;
+  const miss=missingDays();
+  $('#missing').innerHTML=miss.length?`<div class="warn">${miss.length===1?'Ein Arbeitstag ist':miss.length+' Arbeitstage sind'} noch offen (${miss.slice(0,3).map(m=>dname(parseKey(m))).join(', ')}${miss.length>3?' …':''}). <button data-e="${miss[0]}">Jetzt nachtragen</button></div>`:'';
+}
+function weekStart(off){const d=new Date();d.setHours(0,0,0,0);return addDays(d,-((d.getDay()+6)%7)+7*off)}
+function renderWeek(){
+  const s=weekStart(wOff),today=key(new Date());
+  const kw=(()=>{const d=new Date(Date.UTC(s.getFullYear(),s.getMonth(),s.getDate()+3));const y=new Date(Date.UTC(d.getUTCFullYear(),0,4));return 1+Math.round(((d-y)/864e5-3+((y.getUTCDay()+6)%7))/7)})();
+  $('#wt').textContent=`KW ${kw} · ${s.getDate()}.${s.getMonth()+1}. – ${addDays(s,4).getDate()}.${addDays(s,4).getMonth()+1}.`;
+  $('#wn').disabled=wOff>=0;
+  let ist=0,sol=0,dif=0;
+  $('#wk').innerHTML=[0,1,2,3,4].map(i=>{const d=addDays(s,i),k=key(d),day=days[k],hol=holidayOf(k),sl=soll(k);
+    let iv=null,lab='',df=null;
+    if(day){if(day.t==='office'){const o=office(day,k,k===today);if(o){iv=o.net;df=day.out?o.net-sl:null}}else{lab=T[day.t];df=diffOf(k,false);iv=day.t==='home'?sl+(+day.adj||0):null}}
+    else if(hol)lab=hol;else if(k<today&&k>=(S.since))lab='fehlt';
+    if(iv!==null)ist+=iv;if(df!==null)dif+=df;if(day&&(day.t==='office'||day.t==='home'||day.t==='flex'))sol+=sl;
+    const pct=iv!==null&&sl?Math.min(100,iv/(sl*1.25)*100):0,mark=sl?80:null;
+    return `<div class="wd"><span class="dn">${WD[d.getDay()]}<small>${d.getDate()}.${d.getMonth()+1}.</small></span><div class="bar">${iv!==null?`<i class="${day&&day.t==='home'?'ho':''}" style="width:${pct.toFixed(1)}%"></i>`:''}${mark!==null?`<u style="left:${mark}%"></u>`:''}${lab?`<em>${esc(lab)}</em>`:''}</div><b class="num ist">${iv!==null?hm(iv):''}</b><b class="num df ${cls(df||0)}">${df!==null?sgn(df):''}</b></div>`}).join('');
+  $('#wsum').innerHTML=`<div><span>Gearbeitet</span><b class="num">${hm(ist)}</b></div><div><span>Soll</span><b class="num">${hm(sol)}</b></div><div><span>Differenz</span><b class="num ${cls(dif)}">${sgn(dif)}</b></div>`;
+}
+function renderMonth(){
+  const b=new Date();b.setDate(1);b.setMonth(b.getMonth()+mOff);const y=b.getFullYear(),m=b.getMonth(),today=key(new Date());
+  $('#mt').textContent=b.toLocaleDateString('de-DE',{month:'long',year:'numeric'});$('#mn').disabled=mOff>=0;
+  let sum=0,items=[];
+  for(let d=new Date(y,m,1);d.getMonth()===m;d=addDays(d,1)){const k=key(d);if(k>today)break;
+    const day=days[k],hol=holidayOf(k),we=d.getDay()===0||d.getDay()===6;
+    if(we&&!day)continue;
+    if(!day&&k<S.since)continue;
+    let t='',sub='',df=null;
+    if(day){if(day.t==='office'){const o=office(day,k,k===today);t=`${day.in||'?'} – ${day.out||(k===today?'jetzt':'?')}`;sub=o?`${hm(o.net)} Std. · Pause ${hm(o.ded)}`:'';df=day.out?diffOf(k,false):null;if(!day.out&&k!==today)sub='Gehen fehlt'}
+      else{t=T[day.t];df=diffOf(k,false);sub=day.t==='home'&&day.adj?`Abweichung ${sgn(+day.adj)}`:''}}
+    else if(hol){t=hol;sub='Feiertag'}else if(k>=S.since){t='Kein Eintrag';sub='Zum Nachtragen tippen'}else{t='Vor Startdatum';sub=''}
+    if(df!==null&&k>=S.since)sum+=df;
+    items.push(`<li class="${we?'we':''} ${k===today?'today':''}"><button data-e="${k}"><span class="d">${d.getDate()}.<small>${WD[d.getDay()]}</small></span><span class="t">${esc(t)}<small>${esc(sub)}</small></span><span class="num df ${cls(df||0)}">${df!==null?sgn(df):''}</span></button></li>`)}
+  $('#ml').innerHTML=items.reverse().join('')||'<li class="muted" style="padding:12px 0">Noch keine Tage in diesem Monat.</li>';
+  $('#msum').innerHTML=`Monatsdifferenz: <b class="num ${cls(sum)}">${sgn(sum)}</b>`;
+}
+
+/* ---------- edit sheet ---------- */
+let ek=null,et='office';
+function openEdit(k){
+  ek=k;const day=days[k]||{t:isWorkday(k)?'office':'office',breaks:[]};et=day.t;
+  const d=parseKey(k),hol=holidayOf(k);
+  $('#etitle').textContent=dname(d)+' '+d.getFullYear();
+  $('#esub').textContent=hol?`Feiertag: ${hol}. Gearbeitete Zeit zählt hier komplett als Plus.`:isWorkday(k)?`Soll: ${hm(soll(k))} Std.`:'Wochenende: gearbeitete Zeit zählt komplett als Plus.';
+  $('#ein').value=day.in||'';$('#eout').value=day.out||'';const b=(day.breaks||[])[0]||{};$('#ebs').value=b.s||'';$('#ebe').value=b.e||'';
+  $('#eadj').value=day.adj||'';$('#edel').hidden=!days[k];
+  syncEdit();$('#edit').hidden=false;
+}
+function syncEdit(){
+  $('#etype').innerHTML=Object.entries(T).map(([t,n])=>`<button type="button" data-t="${t}" aria-pressed="${t===et}">${n}</button>`).join('');
+  $('#eoffice').hidden=et!=='office';$('#ehome').hidden=et!=='home';
+  $('#enote').textContent=et==='vac'||et==='sick'?'Zählt nicht, das Saldo bleibt gleich.':et==='flex'?`Zieht ${hm(soll(ek))} Std. vom Saldo ab.`:'';
+}
+$('#etype').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b){et=b.dataset.t;syncEdit()}});
+$('#ecancel').addEventListener('click',()=>{$('#edit').hidden=true});
+let delArm=0;
+$('#edel').addEventListener('click',()=>{if(Date.now()<delArm){delete days[ek];delDay(ek);$('#edit').hidden=true;render();toast('Eintrag gelöscht')}else{delArm=Date.now()+4000;$('#edel').textContent='Wirklich löschen?';setTimeout(()=>{$('#edel').textContent='Eintrag löschen'},4000)}});
+$('#eform').addEventListener('submit',e=>{e.preventDefault();
+  let d={t:et};
+  if(et==='office'){
+    const i=$('#ein').value,o=$('#eout').value,bs=$('#ebs').value,be=$('#ebe').value;
+    if(!i){toast('Bitte eine Kommen-Zeit eingeben.');return}
+    if(o&&toMin(o)<=toMin(i)){toast('Gehen muss nach Kommen liegen.');return}
+    if((bs&&!be&&o)||(be&&!bs)||(bs&&be&&toMin(be)<=toMin(bs))){toast('Bitte die Pause prüfen (von/bis).');return}
+    d.in=i;if(o)d.out=o;d.breaks=bs?[{s:bs,...(be?{e:be}:{})}]:[];
+    const extra=(days[ek]?.breaks||[]).slice(1);if(extra.length)d.breaks.push(...extra);
+  }
+  if(et==='home'){const a=parseInt($('#eadj').value,10);if(a)d.adj=a}
+  days[ek]=d;saveDay(ek,d);$('#edit').hidden=true;render();toast('Gespeichert');
+});
+
+/* ---------- settings ---------- */
+let sign=1;
+function fillSettings(){
+  const st=S||DEF,a=Math.abs(st.start||0);sign=(st.start||0)<0?-1:1;
+  document.querySelectorAll('#ssg button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.s===sign));
+  $('#sh').value=Math.floor(a/60)||'';$('#sm').value=a%60||'';$('#ssince').value=st.since;$('#ssoll').value=toHHMM(st.soll);$('#sbreak').value=st.minBreak;$('#ssix').checked=!!st.six;
+}
+$('#ssg').addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(!b)return;sign=+b.dataset.s;document.querySelectorAll('#ssg button').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+$('#sform').addEventListener('submit',e=>{e.preventDefault();
+  const h=parseInt($('#sh').value||'0',10),m=parseInt($('#sm').value||'0',10);
+  const n={start:sign*(h*60+m),since:$('#ssince').value||key(new Date()),soll:toMin($('#ssoll').value)||450,minBreak:Math.max(0,parseInt($('#sbreak').value||'45',10)),six:$('#ssix').checked};
+  const first=!S;S=n;set(R(`users/${uid}/zeit/settings`),n).catch(()=>toast('Speichern fehlgeschlagen.'));
+  toast(first?'Los geht’s!':'Einstellungen gespeichert');view='heute';history.replaceState(null,'','#heute');render();
+});
+$('#logout').addEventListener('click',()=>signOut(auth));
+
+/* ---------- events ---------- */
+document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;if(!S&&b.dataset.v!=='einst')return;view=b.dataset.v;history.replaceState(null,'','#'+view);if(view==='einst')fillSettings();render()});
+document.addEventListener('click',e=>{
+  const a=e.target.closest('[data-a]');if(a&&a.closest('#acts')){stamp(a.dataset.a);return}
+  const t=e.target.closest('#acts [data-t]');if(t){setType(t.dataset.t);return}
+  const ed=e.target.closest('[data-e]');if(ed){openEdit(ed.dataset.e)}
+});
+$('#wp').addEventListener('click',()=>{wOff--;renderWeek()});$('#wn').addEventListener('click',()=>{if(wOff<0){wOff++;renderWeek()}});
+$('#mp').addEventListener('click',()=>{mOff--;renderMonth()});$('#mn').addEventListener('click',()=>{if(mOff<0){mOff++;renderMonth()}});
+setInterval(()=>{if(S&&view==='heute')render()},30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S)render()});
+
+/* ---------- login and data ---------- */
+$('#gbtn').addEventListener('click',async()=>{$('#lerr').textContent='';const p=new GoogleAuthProvider();
+  try{await signInWithPopup(auth,p)}catch(e){const c=(e&&e.code)||'';if(c.includes('popup-blocked')||c.includes('operation-not-supported')){try{await signInWithRedirect(auth,p)}catch(e2){}}else if(!c.includes('popup-closed')&&!c.includes('cancelled'))$('#lerr').textContent='Anmeldung fehlgeschlagen ('+c+').'}});
+getRedirectResult(auth).catch(()=>{});
+onAuthStateChanged(auth,u=>{
+  subs.forEach(f=>f());subs=[];S=null;days={};
+  if(!u){uid=null;$('#login').hidden=false;return}
+  uid=u.uid;$('#login').hidden=true;$('#who').textContent=u.displayName||'';$('#mail').textContent=u.email||'';
+  subs.push(onValue(R(`users/${uid}/zeit/settings`),s=>{
+    S=s.exists()?{...DEF,...s.val()}:null;
+    if(!S){view='einst';fillSettings();document.querySelector('#sform h2').textContent='Willkommen! Kurz einrichten';render()}
+    else{document.querySelector('#sform h2').textContent='Einstellungen';render()}
+  },()=>toast('Laden fehlgeschlagen. Verbindung prüfen.')));
+  subs.push(onValue(R(`users/${uid}/zeit/days`),s=>{days=s.val()||{};for(const k in days){const d=days[k];if(d.breaks&&!Array.isArray(d.breaks))d.breaks=Object.values(d.breaks)}render()},()=>{}));
+});
+{const h=location.hash.slice(1);if(['heute','woche','monat','einst'].includes(h))view=h}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
